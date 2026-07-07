@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tính giá bán theo hệ thống</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, 'Segoe UI', Roboto, sans-serif;
+    background:#f4f4f6; color:#1a1a1a; margin:0; padding:12px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  h2 { margin: 4px 0 2px 0; font-size: 18px; }
+  p.sub { margin: 0 0 14px 0; color: #666; font-size: 12.5px; }
+
+  .global-settings {
+    display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px;
+    background:#fff; padding:12px; border-radius:12px; box-shadow:0 1px 3px rgba(0,0,0,0.06);
+  }
+  .global-settings label { display:flex; flex-direction:column; font-size:11.5px; color:#666; gap:4px; flex:1; min-width:110px; }
+  .global-settings input {
+    padding:10px; border:1px solid #ddd; border-radius:8px; font-size:15px; width:100%;
+  }
+  .global-settings button {
+    padding:10px 14px; background:#2563eb; color:#fff; border:none; border-radius:8px;
+    font-size:13px; font-weight:600; cursor:pointer; width:100%;
+  }
+
+  .card {
+    background:#fff; border-radius:14px; padding:14px; margin-bottom:12px;
+    box-shadow:0 1px 4px rgba(0,0,0,0.08); border:1px solid #eee;
+  }
+  .card-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
+  .card-top .badge {
+    font-size:11px; color:#888; font-weight:600; text-transform:uppercase; letter-spacing:0.3px;
+  }
+  .delRow {
+    background:#fee2e2; color:#b91c1c; border:none; border-radius:8px;
+    padding:7px 11px; font-size:13px; cursor:pointer; font-weight:600;
+  }
+
+  .field-grid {
+    display:grid; grid-template-columns: 1fr 1fr; gap:10px;
+  }
+  .field-grid .full { grid-column: 1 / -1; }
+  .field {
+    display:flex; flex-direction:column; gap:4px;
+  }
+  .field label {
+    font-size:11.5px; color:#666; font-weight:500;
+  }
+  .field input, .field select {
+    padding:11px 10px; border:1px solid #ddd; border-radius:9px; font-size:15px;
+    width:100%; background:#fafafa;
+  }
+  .field input:focus, .field select:focus {
+    outline:none; border-color:#2563eb; background:#fff;
+  }
+
+  .section-label {
+    font-size:11px; color:#999; font-weight:700; text-transform:uppercase;
+    letter-spacing:0.4px; margin:14px 0 8px 0; grid-column:1/-1;
+  }
+
+  .results {
+    margin-top:12px; padding:12px; background:#f8fafc; border-radius:10px;
+    display:grid; grid-template-columns: 1fr 1fr; gap:8px 12px; font-size:13px;
+  }
+  .results .r-item { display:flex; justify-content:space-between; }
+  .results .r-item .lbl { color:#666; }
+  .results .r-item .val { font-weight:600; }
+  .results .profit-row {
+    grid-column: 1/-1; display:flex; justify-content:space-between; align-items:center;
+    padding-top:8px; margin-top:4px; border-top:1px dashed #ddd;
+  }
+  .results .profit-row .lbl { font-size:13px; font-weight:600; color:#333; }
+  .results .profit-val { font-size:19px; font-weight:800; }
+  .results .profit-pct { font-size:13px; font-weight:700; }
+
+  #addRow {
+    width:100%; padding:14px; background:#111827; color:#fff; border:none;
+    border-radius:12px; font-size:15px; font-weight:600; cursor:pointer; margin-top:4px;
+  }
+
+  .summary-bar {
+    position:sticky; bottom:0; margin-top:14px; padding:12px 14px; background:#111827;
+    color:#fff; border-radius:14px; font-size:13.5px; display:flex; justify-content:space-between;
+    align-items:center; box-shadow:0 -2px 8px rgba(0,0,0,0.15);
+  }
+  .summary-bar b { font-size:16px; }
+
+  @media (min-width: 640px) {
+    .field-grid { grid-template-columns: repeat(4, 1fr); }
+    .results { grid-template-columns: repeat(4, 1fr); }
+    .results .profit-row { grid-column: 1/-1; }
+  }
+</style>
+</head>
+<body>
+  <h2>Tính giá bán theo hệ thống</h2>
+  <p class="sub">Nhập số liệu — kết quả tự tính ngay. Tối ưu cho điện thoại 📱</p>
+
+  <div class="global-settings">
+    <label>% Chiết khấu mặc định
+      <input id="defaultChietKhau" type="number" value="13" step="0.1" inputmode="decimal">
+    </label>
+    <label>Định phí mặc định (đ)
+      <input id="defaultDinhPhi" type="number" value="10000" step="1000" inputmode="numeric">
+    </label>
+    <button id="applyDefaults">Áp dụng cho tất cả</button>
+  </div>
+
+  <div id="cards"></div>
+
+  <button id="addRow">+ Thêm sản phẩm</button>
+
+  <div class="summary-bar">
+    <span>Tổng lợi nhuận (<span id="totalRows">0</span> SP)</span>
+    <b id="totalProfit">0 đ</b>
+  </div>
+
+<script>
+let rowId = 0;
+const cardsWrap = document.getElementById('cards');
+const fmt = n => isFinite(n) ? Math.round(n).toLocaleString('vi-VN') : '0';
+
+const KHAY_PRICES = { 'khong':0, 'mangco':2500, 'map':9000, 'seal':4000, 'hutchankhong':2000 };
+const KHAY_LABELS = { 'khong':'Không có', 'mangco':'Khay màng co', 'map':'Khay MAP', 'seal':'Khay seal màng', 'hutchankhong':'Túi hút chân không' };
+
+function makeRow(data) {
+  const id = 'r' + (rowId++);
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.id = id;
+
+  const khayOptions = Object.keys(KHAY_LABELS).map(k =>
+    `<option value="${k}" ${data.loaikhay===k?'selected':''}>${KHAY_LABELS[k]}</option>`
+  ).join('');
+  const donViOptions = ['Gam','Kg','Khay'].map(u =>
+    `<option value="${u}" ${data.donvi===u?'selected':''}>${u}</option>`
+  ).join('');
+
+  card.innerHTML = `
+    <div class="card-top">
+      <span class="badge">Sản phẩm #${rowId}</span>
+      <button class="delRow">✕ Xóa</button>
+    </div>
+    <div class="field-grid">
+      <div class="field full">
+        <label>Hệ thống</label>
+        <input class="hethong" value="${data.hethong||''}" placeholder="VD: BigC Bắc">
+      </div>
+      <div class="field full">
+        <label>Tên sản phẩm</label>
+        <input class="sanpham" value="${data.sanpham||''}" placeholder="VD: Cá diêu hồng">
+      </div>
+
+      <div class="section-label">Giá & trọng lượng</div>
+      <div class="field">
+        <label>Giá mua vựa</label>
+        <input type="number" inputmode="decimal" class="num giamuavua" value="${data.giamuavua||0}">
+      </div>
+      <div class="field">
+        <label>Hệ số làm sạch</label>
+        <input type="number" step="0.01" inputmode="decimal" class="num hesolamsach" value="${data.hesolamsach||1}">
+      </div>
+      <div class="field">
+        <label>Đơn vị tính</label>
+        <select class="donvi">${donViOptions}</select>
+      </div>
+      <div class="field">
+        <label>Trọng lượng (g)</label>
+        <input type="number" inputmode="numeric" class="num trongluong" value="${data.trongluong||1000}">
+      </div>
+
+      <div class="section-label">Hao hụt & chiết khấu</div>
+      <div class="field">
+        <label>% Hao hụt</label>
+        <input type="number" step="0.1" inputmode="decimal" class="num haohut" value="${data.haohut||0}">
+      </div>
+      <div class="field">
+        <label>% Chiết khấu</label>
+        <input type="number" step="0.1" inputmode="decimal" class="num chietkhau" value="${data.chietkhau||13}">
+      </div>
+      <div class="field">
+        <label>Định phí (đ)</label>
+        <input type="number" step="100" inputmode="numeric" class="num dinhphi" value="${data.dinhphi||10000}">
+      </div>
+      <div class="field">
+        <label>Hao hụt đóng khay</label>
+        <input type="number" step="10" inputmode="numeric" class="num haohutkhay" value="${data.haohutkhay||0}">
+      </div>
+
+      <div class="section-label">Đóng khay & giá bán</div>
+      <div class="field">
+        <label>Loại khay</label>
+        <select class="loaikhay">${khayOptions}</select>
+      </div>
+      <div class="field">
+        <label>Chi phí đóng khay</label>
+        <input type="number" step="100" inputmode="numeric" class="num chiphikhay" value="${data.chiphikhay||0}">
+      </div>
+      <div class="field full" style="grid-column: span 2;">
+        <label>Giá bán</label>
+        <input type="number" step="100" inputmode="numeric" class="num giaban" value="${data.giaban||0}">
+      </div>
+    </div>
+
+    <div class="results">
+      <div class="r-item"><span class="lbl">Giá nhập thực tế</span><span class="val out-giathuoc">0</span></div>
+      <div class="r-item"><span class="lbl">Hao hụt (đ)</span><span class="val out-haohut">0</span></div>
+      <div class="r-item"><span class="lbl">Tiền chiết khấu</span><span class="val out-ck">0</span></div>
+      <div class="r-item"><span class="lbl">Giá vốn hàng bán</span><span class="val out-giavon">0</span></div>
+      <div class="profit-row">
+        <span class="lbl">Lợi nhuận / % Lợi nhuận</span>
+        <span><span class="profit-val out-loinhuan">0 đ</span> <span class="profit-pct out-plnhuan">(0%)</span></span>
+      </div>
+    </div>
+  `;
+  cardsWrap.appendChild(card);
+
+  const donviSel = card.querySelector('.donvi');
+  const trongluongInp = card.querySelector('.trongluong');
+  const haohutkhayInp = card.querySelector('.haohutkhay');
+  const loaikhaySel = card.querySelector('.loaikhay');
+  const chiphikhayInp = card.querySelector('.chiphikhay');
+
+  donviSel.value = data.donvi || 'Kg';
+  if (donviSel.value === 'Kg') trongluongInp.value = 1000;
+
+  donviSel.addEventListener('change', () => {
+    if (donviSel.value === 'Kg') trongluongInp.value = 1000;
+    else if (donviSel.value === 'Gam') trongluongInp.value = 100;
+    syncHaohutkhay();
+    calcAll();
+  });
+  trongluongInp.addEventListener('input', () => { syncHaohutkhay(); calcAll(); });
+  function syncHaohutkhay() {
+    const tl = parseFloat(trongluongInp.value) || 0;
+    if (tl === 1000 && !haohutkhayInp.dataset.manual) haohutkhayInp.value = 0;
+  }
+  haohutkhayInp.addEventListener('input', () => { haohutkhayInp.dataset.manual = '1'; });
+
+  loaikhaySel.value = data.loaikhay || 'khong';
+  chiphikhayInp.value = data.chiphikhay !== undefined ? data.chiphikhay : KHAY_PRICES[loaikhaySel.value];
+  loaikhaySel.addEventListener('change', () => { chiphikhayInp.value = KHAY_PRICES[loaikhaySel.value]; calcAll(); });
+
+  card.querySelectorAll('input, select').forEach(inp => {
+    if (inp !== loaikhaySel && inp !== donviSel) inp.addEventListener('input', calcAll);
+  });
+  card.querySelector('.delRow').addEventListener('click', () => { card.remove(); calcAll(); });
+  return card;
+}
+
+function calcAll() {
+  let totalProfit = 0;
+  const cards = cardsWrap.querySelectorAll('.card');
+  cards.forEach(card => {
+    const giamuavua = parseFloat(card.querySelector('.giamuavua').value) || 0;
+    const hesolamsach = parseFloat(card.querySelector('.hesolamsach').value) || 1;
+    const trongluong = parseFloat(card.querySelector('.trongluong').value) || 0;
+    const haohutPct = parseFloat(card.querySelector('.haohut').value) || 0;
+    const chietkhauPct = parseFloat(card.querySelector('.chietkhau').value) || 0;
+    const dinhphi = parseFloat(card.querySelector('.dinhphi').value) || 0;
+    const chiphikhay = parseFloat(card.querySelector('.chiphikhay').value) || 0;
+    const haohutkhay = parseFloat(card.querySelector('.haohutkhay').value) || 0;
+    const giaban = parseFloat(card.querySelector('.giaban').value) || 0;
+
+    const giaNhapThucTe = giamuavua * hesolamsach * trongluong;
+    const haohutTien = giaNhapThucTe * (haohutPct / 100);
+    const tienChietKhau = (chietkhauPct / 100) * giaban;
+    const giaVonHangBan = giaNhapThucTe + dinhphi + haohutTien + chiphikhay + haohutkhay + tienChietKhau;
+    const loiNhuan = giaban - giaVonHangBan;
+    const plNhuanPct = giaVonHangBan !== 0 ? (loiNhuan / giaVonHangBan) * 100 : 0;
+
+    card.querySelector('.out-giathuoc').textContent = fmt(giaNhapThucTe);
+    card.querySelector('.out-haohut').textContent = fmt(haohutTien);
+    card.querySelector('.out-ck').textContent = fmt(tienChietKhau);
+    card.querySelector('.out-giavon').textContent = fmt(giaVonHangBan);
+    const loNode = card.querySelector('.out-loinhuan');
+    loNode.textContent = fmt(loiNhuan) + ' đ';
+    loNode.style.color = loiNhuan >= 0 ? '#059669' : '#dc2626';
+    const plNode = card.querySelector('.out-plnhuan');
+    plNode.textContent = '(' + plNhuanPct.toFixed(1) + '%)';
+    plNode.style.color = loiNhuan >= 0 ? '#059669' : '#dc2626';
+
+    totalProfit += loiNhuan;
+  });
+  document.getElementById('totalProfit').textContent = fmt(totalProfit) + ' đ';
+  document.getElementById('totalRows').textContent = cards.length;
+}
+
+document.getElementById('addRow').addEventListener('click', () => {
+  const c = makeRow({});
+  calcAll();
+  c.scrollIntoView({ behavior:'smooth', block:'start' });
+});
+document.getElementById('applyDefaults').addEventListener('click', () => {
+  const ck = parseFloat(document.getElementById('defaultChietKhau').value) || 13;
+  const dp = parseFloat(document.getElementById('defaultDinhPhi').value) || 10000;
+  cardsWrap.querySelectorAll('.card').forEach(card => {
+    card.querySelector('.chietkhau').value = ck;
+    card.querySelector('.dinhphi').value = dp;
+  });
+  calcAll();
+});
+
+makeRow({hethong:'BigC Bắc', sanpham:'', giamuavua:0, hesolamsach:1, donvi:'Kg', trongluong:1000, haohut:0, chietkhau:13, dinhphi:10000, loaikhay:'khong', chiphikhay:0, haohutkhay:0, giaban:0});
+makeRow({hethong:'BigC Trung', sanpham:'', giamuavua:0, hesolamsach:1, donvi:'Kg', trongluong:1000, haohut:0, chietkhau:13, dinhphi:10000, loaikhay:'khong', chiphikhay:0, haohutkhay:0, giaban:0});
+calcAll();
+</script>
+</body>
+</html>
